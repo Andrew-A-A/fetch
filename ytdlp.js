@@ -52,7 +52,8 @@ function downloadArgs(job, st) {
   const o = job.opts || {};
   if (o.subs && !a.includes('--sub-langs')) a.push('--sub-langs', st.subLangs || 'en.*');
   if (o.subs) a.push('--write-subs', '--embed-subs');
-  if (o.thumb) a.push('--embed-thumbnail');
+  // WebM can't hold cover art and yt-dlp fails the whole job over it: repack to MKV, or leave the art out if WebM was asked for.
+  if (o.thumb && !/^webm$/i.test(job.merge)) a.push('--embed-thumbnail', '--remux-video', 'webm>mkv');
   if (o.chap) a.push('--embed-metadata', '--embed-chapters');
   if (o.meta) a.push('--write-info-json');
   if (o.sb && st.sbMode !== 'off' && st.sbCats && st.sbCats.length) {

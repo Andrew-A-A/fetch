@@ -365,7 +365,7 @@ function formatsDialog() {
 // ---------- Queue ----------
 const Q_TABS = [['all', 'All', () => true], ['active', 'Active', (j) => ['running', 'pp', 'paused'].includes(j.status)], ['wait', 'Waiting', (j) => j.status === 'waiting'], ['done', 'Finished', (j) => j.status === 'done'], ['err', 'Needs attention', (j) => j.status === 'error']];
 const matches = (t) => !S.search || (t || '').toLowerCase().includes(S.search.toLowerCase());
-const PP = { Merger: 'Merging', FFmpegMerger: 'Merging', EmbedSubtitle: 'Embedding subtitles', FFmpegEmbedSubtitle: 'Embedding subtitles', EmbedThumbnail: 'Embedding cover art', Metadata: 'Writing tags', FFmpegMetadata: 'Writing tags', SponsorBlock: 'Skip sponsors', ModifyChapters: 'Cutting segments', ExtractAudio: 'Extracting audio', FFmpegExtractAudio: 'Extracting audio', FFmpegVideoConvertor: 'Converting', FFmpegFixupM3u8: 'Fixing up', FFmpegSplitByChapters: 'Splitting by chapters' };
+const PP = { Merger: 'Merging', FFmpegMerger: 'Merging', EmbedSubtitle: 'Embedding subtitles', FFmpegEmbedSubtitle: 'Embedding subtitles', EmbedThumbnail: 'Embedding cover art', Metadata: 'Writing tags', FFmpegMetadata: 'Writing tags', SponsorBlock: 'Skip sponsors', ModifyChapters: 'Cutting segments', ExtractAudio: 'Extracting audio', FFmpegExtractAudio: 'Extracting audio', FFmpegVideoConvertor: 'Converting', VideoRemuxer: 'Checking the format', FFmpegFixupM3u8: 'Fixing up', FFmpegSplitByChapters: 'Splitting by chapters' };
 const ppName = (n) => PP[n] || n || 'Processing';
 
 function queueView() {
