@@ -30,10 +30,17 @@ const DEFAULTS = {
 };
 
 let store = { settings: {}, library: [], subs: [] };
-try { store = { ...store, ...JSON.parse(fs.readFileSync(STORE, 'utf8')) }; } catch { /* first run */ }
+let damaged; // where an unreadable store was kept; the user is told once the window is open
+try { store = { ...store, ...JSON.parse(fs.readFileSync(STORE, 'utf8')) }; } catch (e) {
+  if (e.code !== 'ENOENT') fs.renameSync(STORE, damaged = path.join(app.getPath('userData'), `store.damaged-${Date.now()}.json`));
+}
 store.settings = { ...DEFAULTS, ...store.settings };
 const S = () => store.settings;
-function save() { fs.writeFileSync(STORE, JSON.stringify(store, null, 1)); }
+// Write a copy, then swap it in: a crash mid-write can't leave half a file.
+function save() {
+  fs.writeFileSync(STORE + '.tmp', JSON.stringify(store, null, 1), { flush: true });
+  try { fs.renameSync(STORE + '.tmp', STORE); } catch { fs.copyFileSync(STORE + '.tmp', STORE); } // Windows refuses the swap while a virus scanner has the file open
+}
 
 let win, tray, quitting = false;
 const jobs = [];
@@ -361,6 +368,7 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = S().theme;
   nativeTheme.on('updated', () => win && process.platform !== 'darwin' && win.setTitleBarOverlay(overlay()));
   createWindow();
+  if (damaged) dialog.showMessageBox(win, { type: 'warning', message: 'Fetch could not read its saved data', detail: `Library, subscriptions and settings start empty. The damaged file was kept as:\n${damaged}` });
   // macOS menu-bar icons are 16 pt; a 64 px bitmap would show at 64 pt.
   tray = new Tray(process.platform === 'darwin' ? appIcon().resize({ width: 16, height: 16 }) : appIcon());
   tray.on('click', () => { win.show(); win.focus(); });
