@@ -161,7 +161,7 @@ function previewCard(info) {
     ['meta', 'Info file', 'Save title, description and metadata as JSON'],
     ['sb', 'Skip sponsors', S.settings.sbMode === 'mark' ? 'Mark sponsor segments as chapters (SponsorBlock)' : 'Remove sponsor segments (SponsorBlock)'],
   ];
-  const date = info.upload_date ? new Date(ymd(info.upload_date)).toLocaleDateString() : '';
+  const date = info.upload_date ? new Date(`${ymd(info.upload_date)}T00:00`).toLocaleDateString() : '';
   const views = info.view_count ? `${Intl.NumberFormat(undefined, { notation: 'compact' }).format(info.view_count)} views` : '';
   return `<section class="card" aria-label="Preview" style="flex:999 1 520px;min-width:0;padding:20px;display:flex;flex-direction:column;gap:20px">
     <div style="display:flex;gap:20px;flex-wrap:wrap">
@@ -444,7 +444,7 @@ function libraryView() {
   const l = S.lib, items = libItems();
   const total = S.library.reduce((a, x) => a + (x.size || 0), 0);
   const meta = (x) => [x.kind === 'audio' ? (x.ext || '').toUpperCase() : [(x.ext || '').toUpperCase(), x.height && x.height + 'p'].filter(Boolean).join(' · '), bytes(x.size)].filter(Boolean).join(' · ');
-  return `<div class="row-c"><h1 class="grow">Library</h1><span class="sec">${S.library.length} item${S.library.length === 1 ? '' : 's'} ·${bytes(total) || '0 B'}</span><button class="btn" data-act="openDir">${ic('folder')}Open folder</button></div>
+  return `<div class="row-c"><h1 class="grow">Library</h1><span class="sec">${S.library.length} item${S.library.length === 1 ? '' : 's'} · ${bytes(total) || '0 B'}</span><button class="btn" data-act="openDir">${ic('folder')}Open folder</button></div>
   <div class="row-c" style="gap:8px">
     <div role="group" aria-label="Type" class="row-c" style="gap:6px">${[['all', 'All'], ['video', 'Video'], ['audio', 'Audio'], ['clip', 'Clips']].map(([k, t]) => `<button class="fc${l.f === k ? ' on' : ''}" aria-pressed="${l.f === k}" data-act="libF" data-arg="${k}">${t}</button>`).join('')}</div>
     <div style="flex:1"></div>
