@@ -115,6 +115,9 @@ function pump() {
   }
 }
 
+// Shown to the user when a program could not be started at all.
+const spawnError = (e) => (e.code === 'ENOENT' && e.path === y.BIN ? 'yt-dlp was not found. Reinstall Fetch, or install yt-dlp and add it to PATH.' : e.message);
+
 function start(j) {
   Object.assign(j, { status: 'running', error: null, log: '', pct: 0, pp: null, dlStarted: false, stage: null, note: null });
   const p = spawn(y.BIN, y.downloadArgs(j, S()), { env: ENV, windowsHide: true });
@@ -129,7 +132,7 @@ function start(j) {
     });
   };
   onData('stdout'); onData('stderr');
-  p.on('error', (e) => { j.log += e.message; });
+  p.on('error', (e) => { j.log += `ERROR: ${spawnError(e)}\n`; });
   p.on('close', (code) => {
     procs.delete(j.id);
     if (j.status === 'paused' || j.status === 'cancelled') { /* user action */ }
@@ -289,7 +292,7 @@ function run(bin, args, { timeout = 0 } = {}) {
     const t = timeout && setTimeout(() => killTree(p), timeout);
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
-    p.on('error', (e) => resolve({ code: -1, out, err: e.message }));
+    p.on('error', (e) => resolve({ code: -1, out, err: spawnError(e) }));
     p.on('close', (code) => { clearTimeout(t); resolve({ code, out, err }); });
   });
 }
