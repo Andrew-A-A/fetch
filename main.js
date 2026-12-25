@@ -30,10 +30,17 @@ const DEFAULTS = {
 };
 
 let store = { settings: {}, library: [], subs: [] };
-try { store = { ...store, ...JSON.parse(fs.readFileSync(STORE, 'utf8')) }; } catch { /* first run */ }
+let damaged; // where an unreadable store was kept; the user is told once the window is open
+try { store = { ...store, ...JSON.parse(fs.readFileSync(STORE, 'utf8')) }; } catch (e) {
+  if (e.code !== 'ENOENT') fs.renameSync(STORE, damaged = path.join(app.getPath('userData'), `store.damaged-${Date.now()}.json`));
+}
 store.settings = { ...DEFAULTS, ...store.settings };
 const S = () => store.settings;
-function save() { fs.writeFileSync(STORE, JSON.stringify(store, null, 1)); }
+// Write a copy, then swap it in: a crash mid-write can't leave half a file.
+function save() {
+  fs.writeFileSync(STORE + '.tmp', JSON.stringify(store, null, 1), { flush: true });
+  try { fs.renameSync(STORE + '.tmp', STORE); } catch { fs.copyFileSync(STORE + '.tmp', STORE); } // Windows refuses the swap while a virus scanner has the file open
+}
 
 let win, tray, quitting = false;
 const jobs = [];
@@ -111,12 +118,18 @@ function pump() {
   for (const j of jobs) {
     if (active().length >= Number(S().concurrent)) break;
     // Same URL twice (e.g. MP4 + MP3) shares temp/thumbnail file names, so those run one after another.
-    if (j.status === 'waiting' && !active().some((r) => r.url === j.url)) start(j);
+    // A paused job's old process counts too until it has really exited: it still holds the .part file.
+    if (j.status === 'waiting' && !jobs.some((r) => r.url === j.url && procs.has(r.id))) start(j);
   }
 }
 
+// Shown to the user when a program could not be started at all.
+const spawnError = (e) => (e.code === 'ENOENT' && e.path === y.BIN ? 'yt-dlp was not found. Reinstall Fetch, or install yt-dlp and add it to PATH.' : e.message);
+
 function start(j) {
   Object.assign(j, { status: 'running', error: null, log: '', pct: 0, pp: null, dlStarted: false, stage: null, note: null });
+  // "Replace it" in Settings means just that; otherwise a second quality is saved next to the first.
+  j.alt = S().exists === 'replace' ? '' : y.altName(j, presentLibrary().filter((x) => x.url === j.url));
   const p = spawn(y.BIN, y.downloadArgs(j, S()), { env: ENV, windowsHide: true });
   procs.set(j.id, p);
   const onData = (stream) => {
@@ -125,14 +138,15 @@ function start(j) {
       buf += d;
       const lines = buf.split(/\r?\n/);
       buf = lines.pop();
-      for (const line of lines) handleLine(j, line);
+      // After Pause/Cancel kills the process, its buffered output still arrives; it must not touch the job any more.
+      if (!p.stopped) for (const line of lines) handleLine(j, line);
     });
   };
   onData('stdout'); onData('stderr');
-  p.on('error', (e) => { j.log += e.message; });
+  p.on('error', (e) => { j.log += `ERROR: ${spawnError(e)}\n`; });
   p.on('close', (code) => {
     procs.delete(j.id);
-    if (j.status === 'paused' || j.status === 'cancelled') { /* user action */ }
+    if (p.stopped) { /* user action; the job may already be waiting for its next run */ }
     // --break-on-existing exits 101 when it reaches already-downloaded items: that's success for subscriptions.
     else if (code === 0 || (j.archive && code === 101)) finish(j);
     else { j.status = 'error'; j.error = lastError(j.log) || `yt-dlp exited with code ${code}`; }
@@ -149,8 +163,6 @@ function lastError(log) {
 }
 
 function handleLine(j, line) {
-  // After Pause/Cancel kills the process, its buffered output still arrives; it must not flip the job back to running.
-  if (j.status === 'paused' || j.status === 'cancelled') return;
   let m = null;
   try { m = y.parseLine(line); } catch { /* malformed json: treat as log */ }
   if (!m) {
@@ -162,6 +174,7 @@ function handleLine(j, line) {
     return;
   }
   if (m.type === 'progress') {
+    if (m.done != null) j.fetched = true; // stays unset when yt-dlp finds the file already there
     Object.assign(j, { status: 'running', dlStarted: true, stage: null, note: null, done: m.done, total: m.total, speed: m.speed, eta: m.eta, frag: m.frag, frags: m.frags });
     j.pct = m.total ? Math.min(100, (m.done / m.total) * 100) : 0;
   } else if (m.type === 'pp' && !j.dlStarted) {
@@ -171,6 +184,7 @@ function handleLine(j, line) {
     if (m.name !== 'MoveFiles') { j.status = 'pp'; j.pp = m.name; j.ppDone = j.ppDone || []; if (m.status === 'finished' && !j.ppDone.includes(m.name)) j.ppDone.push(m.name); }
   } else if (m.type === 'info') {
     const i = m.info;
+    j.fetched = false;
     Object.assign(j, { title: i.title || j.title, thumb: i.thumbnail || j.thumb, vid: i.id, live: j.live || !!i.is_live });
   } else if (m.type === 'done') {
     addToLibrary(j, m.info);
@@ -185,12 +199,16 @@ function presentLibrary() { return store.library.filter((x) => fs.existsSync(x.f
 function addToLibrary(j, i) {
   let size = 0;
   try { size = fs.statSync(i.filepath).size; } catch { /* moved or split */ }
-  const audioOnly = !i.vcodec || i.vcodec === 'none';
+  // Single-file sites state no codecs, so a missing vcodec says nothing; extracted audio is known by its extension.
+  const audioOnly = i.vcodec === 'none' || /^(m4a|mp3|opus|ogg|oga|aac|flac|wav|mka|wma)$/i.test(i.ext);
   const item = {
     id: `${i.id}:${i.filepath}`, vid: i.id, title: i.title, filepath: i.filepath, ext: i.ext, height: i.height, duration: i.duration,
     url: i.webpage_url, thumb: i.thumbnail, uploader: i.uploader, size, added: Date.now(),
-    kind: i.section_start != null ? 'clip' : audioOnly ? 'audio' : 'video',
+    kind: i.section_start != null ? 'clip' : audioOnly ? 'audio' : 'video', quality: y.quality(j), alt: !!j.alt,
   };
+  // Nothing was downloaded: the file is still what it was, whatever quality this job asked for.
+  const old = !j.fetched && store.library.find((x) => x.id === item.id);
+  if (old) Object.assign(item, { height: old.height, quality: old.quality, alt: old.alt });
   store.library = store.library.filter((x) => x.id !== item.id);
   store.library.unshift(item);
   save();
@@ -221,6 +239,7 @@ function fmtBytes(b) {
 // Kills the whole tree: yt-dlp spawns ffmpeg, which a plain kill() would orphan on Windows.
 function killTree(p) {
   if (!p) return;
+  p.stopped = true;
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], () => {});
   else p.kill('SIGINT');
 }
@@ -233,7 +252,8 @@ function jobAction(id, action) {
   } else if (action === 'resume' || action === 'retry') {
     if (j.status === 'paused' || j.status === 'error') j.status = 'waiting'; pump();
   } else if (action === 'start' && j.status === 'waiting') {
-    start(j);
+    const p = procs.get(id);
+    if (p) p.once('close', () => { if (j.status === 'waiting') start(j); }); else start(j);
   } else if (action === 'cancel' || action === 'remove') {
     const p = procs.get(id);
     if (p) { j.status = 'cancelled'; killTree(p); } else jobs.splice(jobs.indexOf(j), 1);
@@ -253,6 +273,7 @@ function pauseAll() { jobs.filter((j) => ['running', 'pp', 'waiting'].includes(j
 function checkSub(sub) {
   sub.lastCheck = Date.now();
   save();
+  send('subs', store.subs);
   const after = sub.after ? sub.after.replace(/-/g, '') : '';
   enqueue({
     url: sub.url, title: sub.name, thumb: sub.thumb, sub: sub.id, preset: sub.preset,
@@ -277,7 +298,7 @@ setInterval(async () => {
   lastClip = t;
   if (!S().watchClip || !y.isUrl(t) || !Notification.isSupported()) return;
   const n = new Notification({ title: 'Link copied', body: `${t.slice(0, 80)}\nClick to download with your default quality`, icon: appIcon() });
-  n.on('click', () => enqueue({ url: t.trim(), preset: '1080', opts: { subs: S().subs, thumb: S().thumb, chap: S().chap } }));
+  n.on('click', () => enqueue({ url: t.trim(), preset: '1080', opts: { subs: S().subs, thumb: S().thumb, chap: S().chap, meta: S().meta, sb: S().sbMode !== 'off' } }));
   n.show();
 }, 1500);
 
@@ -289,7 +310,7 @@ function run(bin, args, { timeout = 0 } = {}) {
     const t = timeout && setTimeout(() => killTree(p), timeout);
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
-    p.on('error', (e) => resolve({ code: -1, out, err: e.message }));
+    p.on('error', (e) => resolve({ code: -1, out, err: spawnError(e) }));
     p.on('close', (code) => { clearTimeout(t); resolve({ code, out, err }); });
   });
 }
@@ -306,6 +327,7 @@ const handlers = {
     if (r.code !== 0) throw new Error(lastError(r.err) || r.err.trim().split('\n').pop() || 'yt-dlp failed');
     return JSON.parse(r.out);
   },
+  'isUrl': (s) => y.isUrl(s),
   'enqueue': (specs) => specs.map(enqueue),
   'job': (id, action) => jobAction(id, action),
   'jobs:all': (action) => {
@@ -320,7 +342,12 @@ const handlers = {
     if (trash) {
       const { response } = await dialog.showMessageBox(win, { type: 'warning', message: `Move “${it.title}” to the ${TRASH}?`, buttons: [`Move to ${TRASH}`, 'Cancel'], defaultId: 1, cancelId: 1 });
       if (response !== 0) return presentLibrary();
-      await shell.trashItem(it.filepath).catch(() => {});
+      try { await shell.trashItem(it.filepath); } catch (e) {
+        if (fs.existsSync(it.filepath)) { // still there: keep the entry, or the file would be lost from view
+          await dialog.showMessageBox(win, { type: 'error', message: `Couldn’t move “${it.title}” to the ${TRASH}`, detail: `The file may be open in another app. It was not deleted.\n\n${e.message}` });
+          return presentLibrary();
+        }
+      }
     }
     store.library = store.library.filter((x) => x.id !== id);
     save();
@@ -328,7 +355,8 @@ const handlers = {
   },
   'subs:save': (sub) => {
     const i = store.subs.findIndex((s) => s.id === sub.id);
-    if (i >= 0) store.subs[i] = sub; else store.subs.push(sub);
+    // The window's copy can be older than the last scheduled check, so these two never come from it.
+    if (i >= 0) store.subs[i] = { ...sub, lastCheck: store.subs[i].lastCheck, newCount: store.subs[i].newCount }; else store.subs.push(sub);
     save();
     return store.subs;
   },
@@ -337,7 +365,7 @@ const handlers = {
   'pickDir': async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: S().dir })).filePaths[0],
   'readBatch': async () => {
     const f = (await dialog.showOpenDialog(win, { filters: [{ name: 'Text', extensions: ['txt'] }] })).filePaths[0];
-    return f ? fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => y.isUrl(l)) : [];
+    return f ? fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => y.isUrl(l)) : null;
   },
   'open': (p) => shell.openPath(p),
   'reveal': (p) => shell.showItemInFolder(p),
@@ -361,6 +389,7 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = S().theme;
   nativeTheme.on('updated', () => win && process.platform !== 'darwin' && win.setTitleBarOverlay(overlay()));
   createWindow();
+  if (damaged) dialog.showMessageBox(win, { type: 'warning', message: 'Fetch could not read its saved data', detail: `Library, subscriptions and settings start empty. The damaged file was kept as:\n${damaged}` });
   // macOS menu-bar icons are 16 pt; a 64 px bitmap would show at 64 pt.
   tray = new Tray(process.platform === 'darwin' ? appIcon().resize({ width: 16, height: 16 }) : appIcon());
   tray.on('click', () => { win.show(); win.focus(); });

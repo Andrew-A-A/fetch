@@ -1,13 +1,15 @@
 // Pure yt-dlp helpers: argument building and output parsing. No Electron here so it can be tested with plain node.
 const BIN = process.env.YTDLP_PATH || 'yt-dlp';
 
+// 1080/720: after the preferred formats, take ones with no stated height, then the smallest there is above the limit.
+const capped = (h) => `bv*[height<=${h}][vcodec^=avc]+ba[ext=m4a]/bv*[height<=${h}]+ba/b[height<=${h}]/bv*[height<=?${h}]+ba/b[height<=?${h}]/wv*+ba/w`;
 const PRESETS = {
   best: { label: 'Best', args: ['-f', 'bv*+ba/b', '--merge-output-format', 'mkv'] },
-  '1080': { label: '1080p', args: ['-f', 'bv*[height<=1080][vcodec^=avc]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]', '--merge-output-format', 'mp4'] },
-  '720': { label: '720p', args: ['-f', 'bv*[height<=720][vcodec^=avc]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]', '--merge-output-format', 'mp4'] },
+  '1080': { label: '1080p', args: ['-f', capped(1080), '--merge-output-format', 'mp4'] },
+  '720': { label: '720p', args: ['-f', capped(720), '--merge-output-format', 'mp4'] },
   small: { label: 'Smallest', args: ['-f', 'b[height<=360]/wv*+wa/w', '--merge-output-format', 'mp4'] },
-  audio: { label: 'Audio only', args: ['-f', 'ba[ext=m4a]/ba', '-x', '--audio-format', 'm4a'] },
-  mp3: { label: 'Audio · MP3 320k', args: ['-f', 'ba', '-x', '--audio-format', 'mp3', '--audio-quality', '320K'] },
+  audio: { label: 'Audio only', args: ['-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'm4a'] },
+  mp3: { label: 'Audio · MP3 320k', args: ['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '320K'] },
   archive: { label: 'Archive · MKV best + subs', args: ['-f', 'bv*+ba/b', '--merge-output-format', 'mkv', '--sub-langs', 'all'] },
 };
 
@@ -42,6 +44,19 @@ function probeArgs(query, st) {
   return ['--ignore-config', '-J', '--flat-playlist', '--no-warnings', ...commonArgs(st), target];
 }
 
+const quality = (job) => (job.format ? `${job.format} ${job.merge || ''}` : job.preset || 'best');
+// have: library items from the same link that are still on disk. Another quality of one of them needs its own name:
+// with the same name yt-dlp keeps the old file and skips the download. First downloads keep the plain name.
+function altName(job, have) {
+  const p = (PRESETS[job.preset] || PRESETS.best).args;
+  const ext = job.format ? null : p[p.findIndex((x) => /^--(audio|merge-output)-format$/.test(x)) + 1];
+  const clash = have.filter((x) => !ext || x.ext === ext);
+  // Entries from older versions have no quality: go by the file itself.
+  const was = (x) => x.quality || (x.kind === 'audio' ? job.preset : x.ext === 'mkv' ? 'best' : String(x.height));
+  if (!clash.length || clash.some((x) => was(x) === quality(job) && !x.alt)) return '';
+  return job.format ? ' (%(format_id)s)' : ` (${{ 1080: '1080p', 720: '720p' }[job.preset] || job.preset || 'best'})`;
+}
+
 // job: {url, preset, format, merge, opts:{subs,thumb,chap,meta,sb}, dir, live, matchFilter, dateafter, datebefore, archive, breakFilter, extraArgs}
 function downloadArgs(job, st) {
   // The user's own yt-dlp config (%APPDATA%\yt-dlp\config.txt) would silently change paths and formats;
@@ -56,13 +71,15 @@ function downloadArgs(job, st) {
   const o = job.opts || {};
   if (o.subs && !a.includes('--sub-langs')) a.push('--sub-langs', st.subLangs || 'en.*');
   if (o.subs) a.push('--write-subs', '--embed-subs');
-  if (o.thumb) a.push('--embed-thumbnail');
+  // WebM can't hold cover art and yt-dlp fails the whole job over it: repack to MKV, or leave the art out if WebM was asked for.
+  if (o.thumb && !/^webm$/i.test(job.merge)) a.push('--embed-thumbnail', '--remux-video', 'webm>mkv');
   if (o.chap) a.push('--embed-metadata', '--embed-chapters');
   if (o.meta) a.push('--write-info-json');
-  if (o.sb && st.sbMode !== 'off' && st.sbCats && st.sbCats.length) {
+  // Off in Settings only sets the default; a job with the toggle on still gets its sponsors removed.
+  if (o.sb && st.sbCats && st.sbCats.length) {
     a.push(st.sbMode === 'mark' ? '--sponsorblock-mark' : '--sponsorblock-remove', st.sbCats.join(','));
   }
-  a.push('-P', job.dir || st.dir, '-o', st.tpl);
+  a.push('-P', job.dir || st.dir, '-o', job.alt ? (st.tpl || '%(title)s [%(id)s].%(ext)s').replace(/(\.%\(ext\)s)?$/, (ext) => job.alt + ext) : st.tpl);
   if (st.winSafe) a.push('--windows-filenames');
   if (st.limit) a.push('-r', st.limit);
   if (st.exists === 'replace') a.push('--force-overwrites');
@@ -103,4 +120,4 @@ function parseLine(line) {
   }
 }
 
-module.exports = { BIN, PRESETS, isUrl, toUrl, probeArgs, downloadArgs, parseLine, splitArgs, SEP };
+module.exports = { BIN, PRESETS, isUrl, toUrl, probeArgs, downloadArgs, quality, altName, parseLine, splitArgs, SEP };

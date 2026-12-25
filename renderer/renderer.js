@@ -73,20 +73,60 @@ const call = (...a) => api.call(...a);
 const setSetting = async (k, v) => { S.settings = await call('settings:set', { [k]: v }); };
 const defaultOpts = () => ({ subs: S.settings.subs, thumb: S.settings.thumb, chap: S.settings.chap, meta: S.settings.meta, sb: S.settings.sbMode !== 'off' });
 
+// ---------- in-place rendering ----------
+// Replacing innerHTML would destroy the pressed or focused element on every render: lost clicks, focus and typed text.
+// Elements only stand in for each other when they do the same thing, so a press can never land on another action or item.
+const nodeKey = (n) => (n.nodeType === 1 ? [n.nodeName, n.id, (n.getAttribute('class') || '').split(' ')[0], ...['key', 'act', 'arg', 'id', 'set', 'change'].map((a) => n.getAttribute(`data-${a}`))].join('|') : n.nodeName);
+function morph(el, html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  morphKids(el, t.content);
+}
+function morphKids(el, to) {
+  const old = [...el.childNodes].map((n) => [nodeKey(n), n]);
+  const kids = [...to.childNodes].map((n) => {
+    const k = nodeKey(n), i = old.findIndex((o) => o[0] === k);
+    if (i < 0) return n;
+    const [[, o]] = old.splice(i, 1);
+    morphNode(o, n);
+    return o;
+  });
+  old.forEach(([, n]) => n.remove());
+  kids.forEach((n, i) => { if (el.childNodes[i] !== n) el.insertBefore(n, el.childNodes[i] || null); });
+}
+function morphNode(el, n) {
+  if (el.nodeType !== 1) { if (el.nodeValue !== n.nodeValue) el.nodeValue = n.nodeValue; return; }
+  const value = el.getAttribute('value'), chosen = n.nodeName === 'SELECT' ? n.selectedIndex : -1;
+  // <details> is opened by the user, not by state.
+  for (const a of el.getAttributeNames()) if (!n.hasAttribute(a) && a !== 'open') el.removeAttribute(a);
+  for (const a of n.getAttributeNames()) if (el.getAttribute(a) !== n.getAttribute(a)) el.setAttribute(a, n.getAttribute(a));
+  morphKids(el, n);
+  // Attributes stop driving a field once the user touched it. Text being typed is kept until the state behind it changes.
+  if (chosen >= 0) { if (el.selectedIndex !== chosen) el.selectedIndex = chosen; }
+  else if (el.type === 'checkbox') el.checked = n.checked;
+  else if (el.nodeName === 'INPUT' && el.getAttribute('value') !== value && el.value !== n.value) el.value = n.value;
+}
+
 // ---------- shell ----------
 const NAV = [['home', 'Home'], ['queue', 'Queue'], ['library', 'Library'], ['subs', 'Subscriptions']];
 function renderNav() {
   const n = S.jobs.filter((j) => j.status !== 'done').length;
   const item = ([id, label]) => `<button class="nav${S.view === id ? ' on' : ''}" data-act="go" data-arg="${id}" ${S.view === id ? 'aria-current="page"' : ''}>${ic(id)}<span class="lbl-t">${label}</span>${id === 'queue' && n ? `<span class="badge">${n}</span>` : ''}</button>`;
-  $('#nav').innerHTML = NAV.map(item).join('') + '<div style="flex:1"></div>' + item(['settings', 'Settings']);
+  morph($('#nav'), NAV.map(item).join('') + '<div style="flex:1"></div>' + item(['settings', 'Settings']));
 }
+let shown; // the view now in #view
 function render() {
   renderNav();
   document.body.classList.toggle('mica', !!S.settings.mica);
-  $('#view').innerHTML = VIEWS[S.view]();
-  $('#overlay').innerHTML = S.fmt ? formatsDialog() : '';
+  const view = $('#view');
+  if (shown !== S.view) { view.innerHTML = ''; shown = S.view; } // another view starts clean: nothing typed carries over
+  const focused = $('[autofocus]', view);
+  morph(view, VIEWS[S.view]());
+  morph($('#overlay'), S.fmt ? formatsDialog() : '');
+  const auto = $('[autofocus]', view);
+  if (auto && auto !== focused) auto.focus();
 }
-function patch(id, html) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
+function patch(id, html) { const el = document.getElementById(id); if (el) morph(el, html); }
 
 // ---------- Home ----------
 function pickFormat(info, preset) {
@@ -161,7 +201,7 @@ function previewCard(info) {
     ['meta', 'Info file', 'Save title, description and metadata as JSON'],
     ['sb', 'Skip sponsors', S.settings.sbMode === 'mark' ? 'Mark sponsor segments as chapters (SponsorBlock)' : 'Remove sponsor segments (SponsorBlock)'],
   ];
-  const date = info.upload_date ? new Date(ymd(info.upload_date)).toLocaleDateString() : '';
+  const date = info.upload_date ? new Date(`${ymd(info.upload_date)}T00:00`).toLocaleDateString() : '';
   const views = info.view_count ? `${Intl.NumberFormat(undefined, { notation: 'compact' }).format(info.view_count)} views` : '';
   return `<section class="card" aria-label="Preview" style="flex:999 1 520px;min-width:0;padding:20px;display:flex;flex-direction:column;gap:20px">
     <div style="display:flex;gap:20px;flex-wrap:wrap">
@@ -213,6 +253,9 @@ function railView() {
     </div>`;
 }
 
+// A channel link lists its tabs (Videos, Live, Shorts) as nested playlists; show the videos in them.
+const flatEntries = (list) => (list || []).flatMap((e) => (e && e.entries ? flatEntries(e.entries) : e || []));
+
 async function fetchInfo(query) {
   const h = S.home;
   Object.assign(h, { query, loading: true, error: '', info: null, format: null, merge: null, note: '' });
@@ -220,6 +263,7 @@ async function fetchInfo(query) {
   try {
     const info = await call('probe', query);
     if (info._type === 'playlist') {
+      info.entries = flatEntries(info.entries);
       S.pl = { info, off: {}, order: 'in', preset: '1080', items: '', r: { dateMode: 'any', date: '', min: '', max: '', title: '', skipHave: true, skipLive: true, stop: '', adv: '' } };
       h.loading = false;
       S.view = 'playlist';
@@ -239,13 +283,10 @@ function homeJob(preset) {
 
 // ---------- Playlist ----------
 const entryUrl = (e) => e.url || e.webpage_url || (e.ie_key === 'Youtube' ? `https://www.youtube.com/watch?v=${e.id}` : e.id);
+// "1-3,5,8-" → [[1, 3], [5, 5], [8, Infinity]]
 function parseRanges(s) {
-  const set = new Set();
-  for (const part of s.split(',')) {
-    const m = part.trim().match(/^(\d+)(?:-(\d+))?$/);
-    if (m) for (let i = +m[1]; i <= +(m[2] || m[1]); i++) set.add(i);
-  }
-  return set;
+  return s.split(',').map((p) => p.trim().match(/^(\d+)\s*(-?)\s*(\d*)$/)).filter((m) => m && (m[2] || !m[3]))
+    .map(([, from, dash, to]) => [+from, to ? +to : dash ? Infinity : +from]);
 }
 function plRows() {
   const p = S.pl, r = p.r, have = new Set(S.library.map((x) => x.vid));
@@ -288,7 +329,7 @@ function playlistView() {
       <div class="row-c" style="padding:8px 12px">
         <label class="row-c" style="gap:14px"><input class="ck" type="checkbox" ${sel && sel === avail.length ? 'checked' : ''} data-act="plAll"><span class="strong">${sel} of ${total} selected</span></label>
         <div style="flex:1"></div>
-        <label class="row-c" style="gap:8px"><span class="cap sec">Items</span><input class="in" value="${esc(p.items)}" placeholder="e.g. 1-8,10" data-change="plItems" style="width:120px"></label>
+        <label class="row-c" style="gap:8px"><span class="cap sec">Items</span><input class="in" value="${esc(p.items)}" placeholder="e.g. 1-8,10,15-" data-change="plItems" style="width:120px"></label>
       </div>
       ${rows.slice(0, SHOW).map((x) => `<label class="prow">
         <input class="ck" type="checkbox" ${x.checked ? 'checked' : ''} ${x.locked ? 'disabled' : ''} data-act="plRow" data-arg="${x.n}">
@@ -365,7 +406,7 @@ function formatsDialog() {
 // ---------- Queue ----------
 const Q_TABS = [['all', 'All', () => true], ['active', 'Active', (j) => ['running', 'pp', 'paused'].includes(j.status)], ['wait', 'Waiting', (j) => j.status === 'waiting'], ['done', 'Finished', (j) => j.status === 'done'], ['err', 'Needs attention', (j) => j.status === 'error']];
 const matches = (t) => !S.search || (t || '').toLowerCase().includes(S.search.toLowerCase());
-const PP = { Merger: 'Merging', FFmpegMerger: 'Merging', EmbedSubtitle: 'Embedding subtitles', FFmpegEmbedSubtitle: 'Embedding subtitles', EmbedThumbnail: 'Embedding cover art', Metadata: 'Writing tags', FFmpegMetadata: 'Writing tags', SponsorBlock: 'Skip sponsors', ModifyChapters: 'Cutting segments', ExtractAudio: 'Extracting audio', FFmpegExtractAudio: 'Extracting audio', FFmpegVideoConvertor: 'Converting', FFmpegFixupM3u8: 'Fixing up', FFmpegSplitByChapters: 'Splitting by chapters' };
+const PP = { Merger: 'Merging', FFmpegMerger: 'Merging', EmbedSubtitle: 'Embedding subtitles', FFmpegEmbedSubtitle: 'Embedding subtitles', EmbedThumbnail: 'Embedding cover art', Metadata: 'Writing tags', FFmpegMetadata: 'Writing tags', SponsorBlock: 'Skip sponsors', ModifyChapters: 'Cutting segments', ExtractAudio: 'Extracting audio', FFmpegExtractAudio: 'Extracting audio', FFmpegVideoConvertor: 'Converting', VideoRemuxer: 'Checking the format', FFmpegFixupM3u8: 'Fixing up', FFmpegSplitByChapters: 'Splitting by chapters' };
 const ppName = (n) => PP[n] || n || 'Processing';
 
 function queueView() {
@@ -414,7 +455,7 @@ function jobItem(j) {
     body = `${head(label)}<div class="row-c" style="gap:16px">${done.filter((n) => n !== j.pp).map((n) => `<span class="step"><span class="dot ok"></span>${esc(ppName(n))}</span>`).join('')}<span class="step"><span class="dot"></span>${esc(ppName(j.pp))}</span></div><div class="pb ind"><i></i></div>`;
     side = btn('pause', 'Pause', 'pause') + btn('cancel', 'Cancel', 'x');
   } else if (j.status === 'error') {
-    const auth = /sign in|members|login|cookies|private|age/i.test(j.error || '');
+    const auth = /sign in|members|login|cookies|private|\bage\b/i.test(j.error || '');
     const open = S.q.details[j.id];
     body = `${head(j.sub ? 'Subscription' : label)}<div class="info err" style="margin-top:6px"><span class="strong">${auth ? 'Sign-in needed' : 'Download failed'}</span><span style="flex:1 1 260px">${esc(j.error)}</span>
       ${auth ? `<button class="btn acc" data-act="useCookies" data-id="${j.id}">Use ${esc(cookieName())} sign-in</button>` : ''}<button class="btn" data-act="details" data-id="${j.id}">${open ? 'Hide details' : 'Details'}</button>
@@ -429,7 +470,7 @@ function jobItem(j) {
     body = `<div class="strong ell">${esc(j.title)}</div><div class="cap row-c" style="gap:6px"><span class="dot ok"></span>${n ? `Saved · ${n > 1 ? n + ' files' : [bytes(f.size), (f.ext || '').toUpperCase()].filter(Boolean).join(' · ')}` : 'Nothing new'} · ${ago(j.finished)}</div>`;
     side = n ? `<button class="btn" data-act="open" data-arg="${esc(f.filepath)}">Play</button><button class="btn sub" data-act="reveal" data-arg="${esc(f.filepath)}">Show in folder</button>` : btn('remove', 'Remove', 'trash');
   }
-  return `<div class="it">${th}<div class="grow" style="display:flex;flex-direction:column;gap:6px">${body}</div><div class="row-c" style="gap:4px;flex-wrap:nowrap">${side}</div></div>`;
+  return `<div class="it" data-key="${j.id}">${th}<div class="grow" style="display:flex;flex-direction:column;gap:6px">${body}</div><div class="row-c" style="gap:4px;flex-wrap:nowrap">${side}</div></div>`;
 }
 const cookieName = () => ({ edge: 'Edge', chrome: 'Chrome', firefox: 'Firefox', brave: 'Brave' }[S.settings.cookies || 'edge']);
 
@@ -444,7 +485,7 @@ function libraryView() {
   const l = S.lib, items = libItems();
   const total = S.library.reduce((a, x) => a + (x.size || 0), 0);
   const meta = (x) => [x.kind === 'audio' ? (x.ext || '').toUpperCase() : [(x.ext || '').toUpperCase(), x.height && x.height + 'p'].filter(Boolean).join(' · '), bytes(x.size)].filter(Boolean).join(' · ');
-  return `<div class="row-c"><h1 class="grow">Library</h1><span class="sec">${S.library.length} item${S.library.length === 1 ? '' : 's'} ·${bytes(total) || '0 B'}</span><button class="btn" data-act="openDir">${ic('folder')}Open folder</button></div>
+  return `<div class="row-c"><h1 class="grow">Library</h1><span class="sec">${S.library.length} item${S.library.length === 1 ? '' : 's'} · ${bytes(total) || '0 B'}</span><button class="btn" data-act="openDir">${ic('folder')}Open folder</button></div>
   <div class="row-c" style="gap:8px">
     <div role="group" aria-label="Type" class="row-c" style="gap:6px">${[['all', 'All'], ['video', 'Video'], ['audio', 'Audio'], ['clip', 'Clips']].map(([k, t]) => `<button class="fc${l.f === k ? ' on' : ''}" aria-pressed="${l.f === k}" data-act="libF" data-arg="${k}">${t}</button>`).join('')}</div>
     <div style="flex:1"></div>
@@ -498,7 +539,7 @@ function subsView() {
 }
 function subDetails(c) {
   const tg = (k, l) => `<div class="row-c"><span class="grow">${l}</span><button class="tg${c[k] ? ' on' : ''}" aria-pressed="${!!c[k]}" aria-label="${l}" data-act="subTg" data-arg="${k}"><span></span></button></div>`;
-  return `<aside class="card" aria-label="Subscription details" style="flex:1 1 300px;padding:16px;display:flex;flex-direction:column;gap:14px">
+  return `<aside class="card" data-key="${esc(c.id)}" aria-label="Subscription details" style="flex:1 1 300px;padding:16px;display:flex;flex-direction:column;gap:14px">
     <div class="row-c"><span class="av" style="${bg(c.thumb)}">${c.thumb ? '' : esc(c.name.slice(0, 2).toUpperCase())}</span><div class="grow"><div class="strong">${esc(c.name)}</div><div class="cap sec">${esc(c.kind)}</div></div>${tg('on', 'Subscription on').replace('<span class="grow">Subscription on</span>', '')}</div>
     <label class="lbl"><span class="cap">Check every</span><select class="in" data-change="subField" data-arg="every">${[[1, '1 hour'], [6, '6 hours'], [12, '12 hours'], [24, 'Day'], [168, 'Week']].map(([v, l]) => `<option value="${v}" ${+c.every === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="lbl"><span class="cap">Download as</span><select class="in" data-change="subField" data-arg="preset">${Object.entries(S.presets).map(([k, l]) => `<option value="${k}" ${c.preset === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -586,9 +627,10 @@ const A = {
   fetch: () => { const q = $('#q').value.trim(); if (q) fetchInfo(q); },
   batch: async () => {
     const urls = await call('readBatch');
-    if (!urls.length) return;
+    if (!urls) return; // cancelled
+    if (!urls.length) { Object.assign(S.home, { note: '', error: 'There are no links in that file. Put one link on each line.' }); render(); return; }
     await call('enqueue', urls.map((url) => ({ url, preset: S.home.preset, opts: defaultOpts() })));
-    S.home.note = `Added ${urls.length} links to the queue.`; render();
+    Object.assign(S.home, { error: '', note: `Added ${urls.length} links to the queue.` }); render();
   },
   noDeno: () => { S.home.noDeno = true; render(); },
   copyDeno: () => { call('copy', DENO_CMD); S.home.denoCopied = true; render(); },
@@ -602,7 +644,8 @@ const A = {
   quick: async (p) => { await call('enqueue', [homeJob(p)]); A.go('queue'); },
   openFmt: () => {
     const { v, a } = pickFormat(S.home.info, 'best');
-    S.fmt = { tab: 'streams', v: v && v.format_id, a: a && a.format_id, str: S.home.format || 'bv*+ba/b', merge: S.home.merge || 'MKV' };
+    const h = S.home; // h.format is empty again after a new link or a preset, so h.fmt is only used while it applies
+    S.fmt = h.format ? { ...h.fmt, str: h.format } : { tab: 'streams', v: v && v.format_id, a: a && a.format_id, str: 'bv*+ba/b', merge: 'MKV' };
     render();
   },
   fmtTab: (t) => { S.fmt.tab = t; render(); },
@@ -612,7 +655,7 @@ const A = {
   fmtUse: () => {
     const f = S.fmt;
     S.home.format = f.tab === 'str' ? f.str : [f.v, f.a].filter(Boolean).join('+');
-    S.home.merge = f.merge; S.fmt = null; render();
+    S.home.merge = f.merge; S.home.fmt = f; S.fmt = null; render();
   },
   plOrder: (o) => { S.pl.order = o; render(); },
   plRow: (n) => { S.pl.off[n] = !S.pl.off[n]; S.pl.items = ''; render(); },
@@ -652,6 +695,7 @@ const A = {
   subAdd: async () => {
     const url = $('#subUrl').value.trim();
     if (!url) return;
+    if (!await call('isUrl', url)) { S.sub.error = 'That isn’t a link. Paste the link of a channel or playlist.'; render(); return; }
     S.sub.busy = true; S.sub.error = ''; render();
     try {
       const info = await call('probe', url, ['--playlist-end', '1']);
@@ -688,7 +732,7 @@ const A = {
 
 // Input handlers (fire on "change").
 const C = {
-  plItems: (v) => { S.pl.items = v; const keep = parseRanges(v); S.pl.off = {}; if (keep.size) (S.pl.info.entries || []).forEach((_, i) => { if (!keep.has(i + 1)) S.pl.off[i + 1] = true; }); render(); },
+  plItems: (v) => { S.pl.items = v; const keep = parseRanges(v); S.pl.off = {}; if (keep.length) (S.pl.info.entries || []).forEach((_, i) => { if (!keep.some(([a, b]) => i + 1 >= a && i + 1 <= b)) S.pl.off[i + 1] = true; }); render(); },
   plR: (v, k) => { S.pl.r[k] = v; render(); },
   plPreset: (v) => { S.pl.preset = v; },
   fmtStr: (v) => { S.fmt.str = v; render(); },
@@ -702,7 +746,6 @@ document.addEventListener('click', (e) => {
   if (S.lib.menu && !e.target.closest('.menu')) { S.lib.menu = null; if (!el) render(); }
   if (!el || el.tagName === 'FORM') return;
   if (el.tagName === 'A') e.preventDefault();
-  if (el.tagName === 'INPUT' && el.type === 'checkbox') e.preventDefault(); // re-rendered from state
   if (e.target.closest('#overlay') && !e.target.closest('.dlg')) return;
   A[el.dataset.act](el.dataset.arg, el, e);
 });
@@ -746,7 +789,7 @@ api.on('jobs', (jobs) => {
 });
 api.on('library', (l) => { S.library = l; if (S.view === 'library') render(); });
 api.on('subs', (s) => { S.subs = s; if (S.view === 'subs') render(); });
-api.on('settings', (s) => { S.settings = s; });
+api.on('settings', (s) => { S.settings = s; if (S.view === 'settings') render(); });
 api.on('nav', (v) => A.go(v));
 
 // Files can be deleted or moved outside the app, so re-check the disk whenever the Library comes into view.
