@@ -337,7 +337,7 @@ const handlers = {
   'pickDir': async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: S().dir })).filePaths[0],
   'readBatch': async () => {
     const f = (await dialog.showOpenDialog(win, { filters: [{ name: 'Text', extensions: ['txt'] }] })).filePaths[0];
-    return f ? fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => y.isUrl(l)) : [];
+    return f ? fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => y.isUrl(l)) : null;
   },
   'open': (p) => shell.openPath(p),
   'reveal': (p) => shell.showItemInFolder(p),

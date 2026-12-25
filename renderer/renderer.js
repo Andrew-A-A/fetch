@@ -586,9 +586,10 @@ const A = {
   fetch: () => { const q = $('#q').value.trim(); if (q) fetchInfo(q); },
   batch: async () => {
     const urls = await call('readBatch');
-    if (!urls.length) return;
+    if (!urls) return; // cancelled
+    if (!urls.length) { Object.assign(S.home, { note: '', error: 'There are no links in that file. Put one link on each line.' }); render(); return; }
     await call('enqueue', urls.map((url) => ({ url, preset: S.home.preset, opts: defaultOpts() })));
-    S.home.note = `Added ${urls.length} links to the queue.`; render();
+    Object.assign(S.home, { error: '', note: `Added ${urls.length} links to the queue.` }); render();
   },
   noDeno: () => { S.home.noDeno = true; render(); },
   copyDeno: () => { call('copy', DENO_CMD); S.home.denoCopied = true; render(); },
