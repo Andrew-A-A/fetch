@@ -337,7 +337,12 @@ const handlers = {
     if (trash) {
       const { response } = await dialog.showMessageBox(win, { type: 'warning', message: `Move “${it.title}” to the ${TRASH}?`, buttons: [`Move to ${TRASH}`, 'Cancel'], defaultId: 1, cancelId: 1 });
       if (response !== 0) return presentLibrary();
-      await shell.trashItem(it.filepath).catch(() => {});
+      try { await shell.trashItem(it.filepath); } catch (e) {
+        if (fs.existsSync(it.filepath)) { // still there: keep the entry, or the file would be lost from view
+          await dialog.showMessageBox(win, { type: 'error', message: `Couldn’t move “${it.title}” to the ${TRASH}`, detail: `The file may be open in another app. It was not deleted.\n\n${e.message}` });
+          return presentLibrary();
+        }
+      }
     }
     store.library = store.library.filter((x) => x.id !== id);
     save();
