@@ -38,6 +38,19 @@ function probeArgs(query, st) {
   return ['--ignore-config', '-J', '--flat-playlist', '--no-warnings', ...commonArgs(st), target];
 }
 
+const quality = (job) => (job.format ? `${job.format} ${job.merge || ''}` : job.preset || 'best');
+// have: library items from the same link that are still on disk. Another quality of one of them needs its own name:
+// with the same name yt-dlp keeps the old file and skips the download. First downloads keep the plain name.
+function altName(job, have) {
+  const p = (PRESETS[job.preset] || PRESETS.best).args;
+  const ext = job.format ? null : p[p.findIndex((x) => /^--(audio|merge-output)-format$/.test(x)) + 1];
+  const clash = have.filter((x) => !ext || x.ext === ext);
+  // Entries from older versions have no quality: go by the file itself.
+  const was = (x) => x.quality || (x.kind === 'audio' ? job.preset : x.ext === 'mkv' ? 'best' : String(x.height));
+  if (!clash.length || clash.some((x) => was(x) === quality(job) && !x.alt)) return '';
+  return job.format ? ' (%(format_id)s)' : ` (${{ 1080: '1080p', 720: '720p' }[job.preset] || job.preset || 'best'})`;
+}
+
 // job: {url, preset, format, merge, opts:{subs,thumb,chap,meta,sb}, dir, live, matchFilter, dateafter, datebefore, archive, breakFilter, extraArgs}
 function downloadArgs(job, st) {
   // The user's own yt-dlp config (%APPDATA%\yt-dlp\config.txt) would silently change paths and formats;
@@ -58,7 +71,7 @@ function downloadArgs(job, st) {
   if (o.sb && st.sbMode !== 'off' && st.sbCats && st.sbCats.length) {
     a.push(st.sbMode === 'mark' ? '--sponsorblock-mark' : '--sponsorblock-remove', st.sbCats.join(','));
   }
-  a.push('-P', job.dir || st.dir, '-o', st.tpl);
+  a.push('-P', job.dir || st.dir, '-o', job.alt ? (st.tpl || '%(title)s [%(id)s].%(ext)s').replace(/(\.%\(ext\)s)?$/, (ext) => job.alt + ext) : st.tpl);
   if (st.winSafe) a.push('--windows-filenames');
   if (st.limit) a.push('-r', st.limit);
   if (st.exists === 'replace') a.push('--force-overwrites');
@@ -99,4 +112,4 @@ function parseLine(line) {
   }
 }
 
-module.exports = { BIN, PRESETS, isUrl, probeArgs, downloadArgs, parseLine, splitArgs, SEP };
+module.exports = { BIN, PRESETS, isUrl, probeArgs, downloadArgs, quality, altName, parseLine, splitArgs, SEP };

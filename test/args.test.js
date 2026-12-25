@@ -18,6 +18,15 @@ assert.strictEqual(a[0], '--ignore-config');
 assert.strictEqual(y.probeArgs('x', {})[0], '--ignore-config');
 assert.deepStrictEqual(a.slice(-2), ['--', 'https://v']); // url last, after "--" so it can't be read as an option
 
+// Another quality of a file on disk gets its own name; first downloads, repeats and other file types do not.
+const have = [{ ext: 'mp4', quality: '1080' }, { ext: 'mp4', quality: 'small', alt: true }];
+const alt = (preset, h = have) => y.altName({ url: 'u', preset }, h);
+assert.deepStrictEqual([alt('720', []), alt('1080'), alt('mp3'), alt('720'), alt('small')], ['', '', '', ' (720p)', ' (small)']);
+assert.deepStrictEqual(['1080', '720'].map((p) => alt(p, [{ ext: 'mp4', height: 1080 }])), ['', ' (720p)']); // entry from an older version
+assert.strictEqual(y.altName({ url: 'u', format: '136+140' }, have), ' (%(format_id)s)');
+const o = (tpl) => { const x = y.downloadArgs({ url: 'u', alt: ' (720p)' }, { tpl }); return x[x.indexOf('-o') + 1]; };
+assert.deepStrictEqual(['%(title)s.%(ext)s', '%(title)s', ''].map(o), ['%(title)s (720p).%(ext)s', '%(title)s (720p)', '%(title)s [%(id)s] (720p).%(ext)s']);
+
 const c = y.downloadArgs({ url: 'u', format: '401+251', merge: 'MKV', opts: {} }, {});
 assert.strictEqual(c[c.indexOf('-f') + 1], '401+251');
 assert.strictEqual(c[c.indexOf('--merge-output-format') + 1], 'mkv');
