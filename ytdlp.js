@@ -1,13 +1,15 @@
 // Pure yt-dlp helpers: argument building and output parsing. No Electron here so it can be tested with plain node.
 const BIN = process.env.YTDLP_PATH || 'yt-dlp';
 
+// 1080/720: after the preferred formats, take ones with no stated height, then the smallest there is above the limit.
+const capped = (h) => `bv*[height<=${h}][vcodec^=avc]+ba[ext=m4a]/bv*[height<=${h}]+ba/b[height<=${h}]/bv*[height<=?${h}]+ba/b[height<=?${h}]/wv*+ba/w`;
 const PRESETS = {
   best: { label: 'Best', args: ['-f', 'bv*+ba/b', '--merge-output-format', 'mkv'] },
-  '1080': { label: '1080p', args: ['-f', 'bv*[height<=1080][vcodec^=avc]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]', '--merge-output-format', 'mp4'] },
-  '720': { label: '720p', args: ['-f', 'bv*[height<=720][vcodec^=avc]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]', '--merge-output-format', 'mp4'] },
+  '1080': { label: '1080p', args: ['-f', capped(1080), '--merge-output-format', 'mp4'] },
+  '720': { label: '720p', args: ['-f', capped(720), '--merge-output-format', 'mp4'] },
   small: { label: 'Smallest', args: ['-f', 'b[height<=360]/wv*+wa/w', '--merge-output-format', 'mp4'] },
-  audio: { label: 'Audio only', args: ['-f', 'ba[ext=m4a]/ba', '-x', '--audio-format', 'm4a'] },
-  mp3: { label: 'Audio · MP3 320k', args: ['-f', 'ba', '-x', '--audio-format', 'mp3', '--audio-quality', '320K'] },
+  audio: { label: 'Audio only', args: ['-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'm4a'] },
+  mp3: { label: 'Audio · MP3 320k', args: ['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '320K'] },
   archive: { label: 'Archive · MKV best + subs', args: ['-f', 'bv*+ba/b', '--merge-output-format', 'mkv', '--sub-langs', 'all'] },
 };
 
