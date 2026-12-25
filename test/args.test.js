@@ -11,6 +11,8 @@ const a = y.downloadArgs({ url: 'https://v', preset: '720', opts: { subs: true, 
 const after = (f) => a[a.indexOf(f) + 1];
 assert.strictEqual(after('-P'), 'C:\\out');
 assert.strictEqual(after('-r'), '5M');
+assert.strictEqual(after('--remux-video'), 'webm>mkv'); // cover art needs a container that can hold it
+assert.ok(!y.downloadArgs({ url: 'u', format: '248+251', merge: 'WebM', opts: { thumb: true } }, {}).includes('--embed-thumbnail'));
 assert.strictEqual(after('--sponsorblock-remove'), 'sponsor');
 assert.strictEqual(after('--cookies-from-browser'), 'edge');
 assert.ok(a.includes('--embed-subs') && a.includes('--windows-filenames') && a.includes('-v'));
