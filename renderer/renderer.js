@@ -414,7 +414,7 @@ function jobItem(j) {
     body = `${head(label)}<div class="row-c" style="gap:16px">${done.filter((n) => n !== j.pp).map((n) => `<span class="step"><span class="dot ok"></span>${esc(ppName(n))}</span>`).join('')}<span class="step"><span class="dot"></span>${esc(ppName(j.pp))}</span></div><div class="pb ind"><i></i></div>`;
     side = btn('pause', 'Pause', 'pause') + btn('cancel', 'Cancel', 'x');
   } else if (j.status === 'error') {
-    const auth = /sign in|members|login|cookies|private|age/i.test(j.error || '');
+    const auth = /sign in|members|login|cookies|private|\bage\b/i.test(j.error || '');
     const open = S.q.details[j.id];
     body = `${head(j.sub ? 'Subscription' : label)}<div class="info err" style="margin-top:6px"><span class="strong">${auth ? 'Sign-in needed' : 'Download failed'}</span><span style="flex:1 1 260px">${esc(j.error)}</span>
       ${auth ? `<button class="btn acc" data-act="useCookies" data-id="${j.id}">Use ${esc(cookieName())} sign-in</button>` : ''}<button class="btn" data-act="details" data-id="${j.id}">${open ? 'Hide details' : 'Details'}</button>
