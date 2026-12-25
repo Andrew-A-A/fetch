@@ -787,7 +787,7 @@ api.on('jobs', (jobs) => {
 });
 api.on('library', (l) => { S.library = l; if (S.view === 'library') render(); });
 api.on('subs', (s) => { S.subs = s; if (S.view === 'subs') render(); });
-api.on('settings', (s) => { S.settings = s; });
+api.on('settings', (s) => { S.settings = s; if (S.view === 'settings') render(); });
 api.on('nav', (v) => A.go(v));
 
 // Files can be deleted or moved outside the app, so re-check the disk whenever the Library comes into view.
