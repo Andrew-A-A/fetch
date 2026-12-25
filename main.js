@@ -270,6 +270,7 @@ function pauseAll() { jobs.filter((j) => ['running', 'pp', 'waiting'].includes(j
 function checkSub(sub) {
   sub.lastCheck = Date.now();
   save();
+  send('subs', store.subs);
   const after = sub.after ? sub.after.replace(/-/g, '') : '';
   enqueue({
     url: sub.url, title: sub.name, thumb: sub.thumb, sub: sub.id, preset: sub.preset,
@@ -351,7 +352,8 @@ const handlers = {
   },
   'subs:save': (sub) => {
     const i = store.subs.findIndex((s) => s.id === sub.id);
-    if (i >= 0) store.subs[i] = sub; else store.subs.push(sub);
+    // The window's copy can be older than the last scheduled check, so these two never come from it.
+    if (i >= 0) store.subs[i] = { ...sub, lastCheck: store.subs[i].lastCheck, newCount: store.subs[i].newCount }; else store.subs.push(sub);
     save();
     return store.subs;
   },
