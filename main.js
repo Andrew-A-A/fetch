@@ -277,7 +277,7 @@ setInterval(async () => {
   lastClip = t;
   if (!S().watchClip || !y.isUrl(t) || !Notification.isSupported()) return;
   const n = new Notification({ title: 'Link copied', body: `${t.slice(0, 80)}\nClick to download with your default quality`, icon: appIcon() });
-  n.on('click', () => enqueue({ url: t.trim(), preset: '1080', opts: { subs: S().subs, thumb: S().thumb, chap: S().chap } }));
+  n.on('click', () => enqueue({ url: t.trim(), preset: '1080', opts: { subs: S().subs, thumb: S().thumb, chap: S().chap, meta: S().meta, sb: S().sbMode !== 'off' } }));
   n.show();
 }, 1500);
 
