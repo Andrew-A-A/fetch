@@ -16,7 +16,11 @@ const PROG = ['status', 'downloaded_bytes', 'total_bytes', 'total_bytes_estimate
   .map((k) => `%(progress.${k})s`).join(SEP);
 const INFO_FIELDS = 'id,title,thumbnail,duration,is_live,webpage_url,uploader,height,ext,vcodec,acodec,section_start';
 
-function isUrl(s) { return /^[a-z][a-z0-9+.-]*:\/\//i.test(s.trim()); }
+const hasScheme = (s) => /^[a-z][a-z0-9+.-]*:\/\//i.test(s.trim());
+// "www.site.com/page" counts as a link; "node.js" or "lofi beats" does not (no slash after the domain, or spaces).
+function isUrl(s) { return hasScheme(s) || /^[^\s/:@]+\.[a-z]{2,}(:\d+)?\/\S*$/i.test(s.trim()); }
+// What yt-dlp gets: links without a scheme become https, anything else is left alone.
+function toUrl(s) { s = s.trim(); return isUrl(s) && !hasScheme(s) ? `https://${s}` : s; }
 
 function splitArgs(s) {
   // shortcut: whitespace split, no quoting support; upgrade if users need quoted extra options
@@ -34,7 +38,7 @@ function commonArgs(st) {
 }
 
 function probeArgs(query, st) {
-  const target = isUrl(query) ? query.trim() : `ytsearch20:${query.trim()}`;
+  const target = isUrl(query) ? toUrl(query) : `ytsearch20:${query.trim()}`;
   return ['--ignore-config', '-J', '--flat-playlist', '--no-warnings', ...commonArgs(st), target];
 }
 
@@ -99,4 +103,4 @@ function parseLine(line) {
   }
 }
 
-module.exports = { BIN, PRESETS, isUrl, probeArgs, downloadArgs, parseLine, splitArgs, SEP };
+module.exports = { BIN, PRESETS, isUrl, toUrl, probeArgs, downloadArgs, parseLine, splitArgs, SEP };

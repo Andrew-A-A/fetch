@@ -99,7 +99,7 @@ function pushJobs() { // throttled: progress lines arrive many times a second
 }
 
 function enqueue(spec) {
-  const job = { id: String(nextId++), status: 'waiting', added: Date.now(), title: spec.url, ...spec, files: [] };
+  const job = { id: String(nextId++), status: 'waiting', added: Date.now(), title: spec.url, ...spec, url: y.toUrl(spec.url), files: [] };
   jobs.push(job);
   pump();
   pushJobs();

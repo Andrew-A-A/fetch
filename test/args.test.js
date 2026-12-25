@@ -5,6 +5,10 @@ const st = { dir: 'C:\\out', tpl: '%(title)s.%(ext)s', subLangs: 'en.*', sbMode:
 
 assert.strictEqual(y.isUrl('https://x.y/z'), true);
 assert.strictEqual(y.isUrl('lofi beats'), false);
+for (const s of ['www.youtube.com/watch?v=aqz', ' youtu.be/aqz ', 'x.co.uk:8080/']) assert.strictEqual(y.isUrl(s), true, s);
+for (const s of ['node.js tutorial', 'node.js', 'AC/DC', 'and/or', 'see x.com/a now', '1.5/2']) assert.strictEqual(y.isUrl(s), false, s);
+assert.deepStrictEqual([' youtu.be/a ', 'http://x.y/', 'aqz-KE'].map(y.toUrl), ['https://youtu.be/a', 'http://x.y/', 'aqz-KE']);
+assert.deepStrictEqual(y.probeArgs('youtu.be/a', {}).slice(-1), ['https://youtu.be/a']);
 assert.deepStrictEqual(y.probeArgs('lofi beats', {}).slice(-1), ['ytsearch20:lofi beats']);
 
 const a = y.downloadArgs({ url: 'https://v', preset: '720', opts: { subs: true, thumb: true, sb: true } }, st);
