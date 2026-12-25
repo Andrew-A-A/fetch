@@ -111,7 +111,8 @@ function pump() {
   for (const j of jobs) {
     if (active().length >= Number(S().concurrent)) break;
     // Same URL twice (e.g. MP4 + MP3) shares temp/thumbnail file names, so those run one after another.
-    if (j.status === 'waiting' && !active().some((r) => r.url === j.url)) start(j);
+    // A paused job's old process counts too until it has really exited: it still holds the .part file.
+    if (j.status === 'waiting' && !jobs.some((r) => r.url === j.url && procs.has(r.id))) start(j);
   }
 }
 
@@ -125,14 +126,15 @@ function start(j) {
       buf += d;
       const lines = buf.split(/\r?\n/);
       buf = lines.pop();
-      for (const line of lines) handleLine(j, line);
+      // After Pause/Cancel kills the process, its buffered output still arrives; it must not touch the job any more.
+      if (!p.stopped) for (const line of lines) handleLine(j, line);
     });
   };
   onData('stdout'); onData('stderr');
   p.on('error', (e) => { j.log += e.message; });
   p.on('close', (code) => {
     procs.delete(j.id);
-    if (j.status === 'paused' || j.status === 'cancelled') { /* user action */ }
+    if (p.stopped) { /* user action; the job may already be waiting for its next run */ }
     // --break-on-existing exits 101 when it reaches already-downloaded items: that's success for subscriptions.
     else if (code === 0 || (j.archive && code === 101)) finish(j);
     else { j.status = 'error'; j.error = lastError(j.log) || `yt-dlp exited with code ${code}`; }
@@ -149,8 +151,6 @@ function lastError(log) {
 }
 
 function handleLine(j, line) {
-  // After Pause/Cancel kills the process, its buffered output still arrives; it must not flip the job back to running.
-  if (j.status === 'paused' || j.status === 'cancelled') return;
   let m = null;
   try { m = y.parseLine(line); } catch { /* malformed json: treat as log */ }
   if (!m) {
@@ -221,6 +221,7 @@ function fmtBytes(b) {
 // Kills the whole tree: yt-dlp spawns ffmpeg, which a plain kill() would orphan on Windows.
 function killTree(p) {
   if (!p) return;
+  p.stopped = true;
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], () => {});
   else p.kill('SIGINT');
 }
@@ -233,7 +234,8 @@ function jobAction(id, action) {
   } else if (action === 'resume' || action === 'retry') {
     if (j.status === 'paused' || j.status === 'error') j.status = 'waiting'; pump();
   } else if (action === 'start' && j.status === 'waiting') {
-    start(j);
+    const p = procs.get(id);
+    if (p) p.once('close', () => { if (j.status === 'waiting') start(j); }); else start(j);
   } else if (action === 'cancel' || action === 'remove') {
     const p = procs.get(id);
     if (p) { j.status = 'cancelled'; killTree(p); } else jobs.splice(jobs.indexOf(j), 1);
