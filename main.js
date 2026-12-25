@@ -125,6 +125,8 @@ function pump() {
 
 function start(j) {
   Object.assign(j, { status: 'running', error: null, log: '', pct: 0, pp: null, dlStarted: false, stage: null, note: null });
+  // "Replace it" in Settings means just that; otherwise a second quality is saved next to the first.
+  j.alt = S().exists === 'replace' ? '' : y.altName(j, presentLibrary().filter((x) => x.url === j.url));
   const p = spawn(y.BIN, y.downloadArgs(j, S()), { env: ENV, windowsHide: true });
   procs.set(j.id, p);
   const onData = (stream) => {
@@ -169,6 +171,7 @@ function handleLine(j, line) {
     return;
   }
   if (m.type === 'progress') {
+    if (m.done != null) j.fetched = true; // stays unset when yt-dlp finds the file already there
     Object.assign(j, { status: 'running', dlStarted: true, stage: null, note: null, done: m.done, total: m.total, speed: m.speed, eta: m.eta, frag: m.frag, frags: m.frags });
     j.pct = m.total ? Math.min(100, (m.done / m.total) * 100) : 0;
   } else if (m.type === 'pp' && !j.dlStarted) {
@@ -178,6 +181,7 @@ function handleLine(j, line) {
     if (m.name !== 'MoveFiles') { j.status = 'pp'; j.pp = m.name; j.ppDone = j.ppDone || []; if (m.status === 'finished' && !j.ppDone.includes(m.name)) j.ppDone.push(m.name); }
   } else if (m.type === 'info') {
     const i = m.info;
+    j.fetched = false;
     Object.assign(j, { title: i.title || j.title, thumb: i.thumbnail || j.thumb, vid: i.id, live: j.live || !!i.is_live });
   } else if (m.type === 'done') {
     addToLibrary(j, m.info);
@@ -197,8 +201,11 @@ function addToLibrary(j, i) {
   const item = {
     id: `${i.id}:${i.filepath}`, vid: i.id, title: i.title, filepath: i.filepath, ext: i.ext, height: i.height, duration: i.duration,
     url: i.webpage_url, thumb: i.thumbnail, uploader: i.uploader, size, added: Date.now(),
-    kind: i.section_start != null ? 'clip' : audioOnly ? 'audio' : 'video',
+    kind: i.section_start != null ? 'clip' : audioOnly ? 'audio' : 'video', quality: y.quality(j), alt: !!j.alt,
   };
+  // Nothing was downloaded: the file is still what it was, whatever quality this job asked for.
+  const old = !j.fetched && store.library.find((x) => x.id === item.id);
+  if (old) Object.assign(item, { height: old.height, quality: old.quality, alt: old.alt });
   store.library = store.library.filter((x) => x.id !== item.id);
   store.library.unshift(item);
   save();
