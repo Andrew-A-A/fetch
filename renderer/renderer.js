@@ -253,6 +253,9 @@ function railView() {
     </div>`;
 }
 
+// A channel link lists its tabs (Videos, Live, Shorts) as nested playlists; show the videos in them.
+const flatEntries = (list) => (list || []).flatMap((e) => (e && e.entries ? flatEntries(e.entries) : e || []));
+
 async function fetchInfo(query) {
   const h = S.home;
   Object.assign(h, { query, loading: true, error: '', info: null, format: null, merge: null, note: '' });
@@ -260,6 +263,7 @@ async function fetchInfo(query) {
   try {
     const info = await call('probe', query);
     if (info._type === 'playlist') {
+      info.entries = flatEntries(info.entries);
       S.pl = { info, off: {}, order: 'in', preset: '1080', items: '', r: { dateMode: 'any', date: '', min: '', max: '', title: '', skipHave: true, skipLive: true, stop: '', adv: '' } };
       h.loading = false;
       S.view = 'playlist';
