@@ -323,6 +323,7 @@ const handlers = {
     if (r.code !== 0) throw new Error(lastError(r.err) || r.err.trim().split('\n').pop() || 'yt-dlp failed');
     return JSON.parse(r.out);
   },
+  'isUrl': (s) => y.isUrl(s),
   'enqueue': (specs) => specs.map(enqueue),
   'job': (id, action) => jobAction(id, action),
   'jobs:all': (action) => {

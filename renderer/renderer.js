@@ -696,6 +696,7 @@ const A = {
   subAdd: async () => {
     const url = $('#subUrl').value.trim();
     if (!url) return;
+    if (!await call('isUrl', url)) { S.sub.error = 'That isn’t a link. Paste the link of a channel or playlist.'; render(); return; }
     S.sub.busy = true; S.sub.error = ''; render();
     try {
       const info = await call('probe', url, ['--playlist-end', '1']);
