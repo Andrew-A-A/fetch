@@ -23,6 +23,11 @@ assert.strictEqual(c[c.indexOf('-f') + 1], '401+251');
 assert.strictEqual(c[c.indexOf('--merge-output-format') + 1], 'mkv');
 assert.ok(!c.includes('--embed-subs'));
 
+// Sites with one file, or no stated height, still get something; preferred formats stay first.
+const fmt = (preset) => { const x = y.downloadArgs({ url: 'u', preset }, {}); return x[x.indexOf('-f') + 1].split('/'); };
+assert.deepStrictEqual([fmt('1080')[0], fmt('1080').pop()], ['bv*[height<=1080][vcodec^=avc]+ba[ext=m4a]', 'w']);
+assert.deepStrictEqual([fmt('audio').pop(), fmt('mp3').pop()], ['b', 'b']);
+
 const S = y.SEP;
 assert.deepStrictEqual(y.parseLine(`P${S}downloading${S}100${S}NA${S}400${S}50.5${S}6${S}NA${S}NA`),
   { type: 'progress', status: 'downloading', done: 100, total: 400, speed: 50.5, eta: 6, frag: null, frags: null });

@@ -185,7 +185,8 @@ function presentLibrary() { return store.library.filter((x) => fs.existsSync(x.f
 function addToLibrary(j, i) {
   let size = 0;
   try { size = fs.statSync(i.filepath).size; } catch { /* moved or split */ }
-  const audioOnly = !i.vcodec || i.vcodec === 'none';
+  // Single-file sites state no codecs, so a missing vcodec says nothing; extracted audio is known by its extension.
+  const audioOnly = i.vcodec === 'none' || /^(m4a|mp3|opus|ogg|oga|aac|flac|wav|mka|wma)$/i.test(i.ext);
   const item = {
     id: `${i.id}:${i.filepath}`, vid: i.id, title: i.title, filepath: i.filepath, ext: i.ext, height: i.height, duration: i.duration,
     url: i.webpage_url, thumb: i.thumbnail, uploader: i.uploader, size, added: Date.now(),
