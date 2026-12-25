@@ -643,7 +643,8 @@ const A = {
   quick: async (p) => { await call('enqueue', [homeJob(p)]); A.go('queue'); },
   openFmt: () => {
     const { v, a } = pickFormat(S.home.info, 'best');
-    S.fmt = { tab: 'streams', v: v && v.format_id, a: a && a.format_id, str: S.home.format || 'bv*+ba/b', merge: S.home.merge || 'MKV' };
+    const h = S.home; // h.format is empty again after a new link or a preset, so h.fmt is only used while it applies
+    S.fmt = h.format ? { ...h.fmt, str: h.format } : { tab: 'streams', v: v && v.format_id, a: a && a.format_id, str: 'bv*+ba/b', merge: 'MKV' };
     render();
   },
   fmtTab: (t) => { S.fmt.tab = t; render(); },
@@ -653,7 +654,7 @@ const A = {
   fmtUse: () => {
     const f = S.fmt;
     S.home.format = f.tab === 'str' ? f.str : [f.v, f.a].filter(Boolean).join('+');
-    S.home.merge = f.merge; S.fmt = null; render();
+    S.home.merge = f.merge; S.home.fmt = f; S.fmt = null; render();
   },
   plOrder: (o) => { S.pl.order = o; render(); },
   plRow: (n) => { S.pl.off[n] = !S.pl.off[n]; S.pl.items = ''; render(); },
