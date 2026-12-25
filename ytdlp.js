@@ -71,7 +71,8 @@ function downloadArgs(job, st) {
   if (o.thumb && !/^webm$/i.test(job.merge)) a.push('--embed-thumbnail', '--remux-video', 'webm>mkv');
   if (o.chap) a.push('--embed-metadata', '--embed-chapters');
   if (o.meta) a.push('--write-info-json');
-  if (o.sb && st.sbMode !== 'off' && st.sbCats && st.sbCats.length) {
+  // Off in Settings only sets the default; a job with the toggle on still gets its sponsors removed.
+  if (o.sb && st.sbCats && st.sbCats.length) {
     a.push(st.sbMode === 'mark' ? '--sponsorblock-mark' : '--sponsorblock-remove', st.sbCats.join(','));
   }
   a.push('-P', job.dir || st.dir, '-o', job.alt ? (st.tpl || '%(title)s [%(id)s].%(ext)s').replace(/(\.%\(ext\)s)?$/, (ext) => job.alt + ext) : st.tpl);

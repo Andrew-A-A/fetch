@@ -14,6 +14,8 @@ assert.strictEqual(after('-r'), '5M');
 assert.strictEqual(after('--remux-video'), 'webm>mkv'); // cover art needs a container that can hold it
 assert.ok(!y.downloadArgs({ url: 'u', format: '248+251', merge: 'WebM', opts: { thumb: true } }, {}).includes('--embed-thumbnail'));
 assert.strictEqual(after('--sponsorblock-remove'), 'sponsor');
+assert.ok(y.downloadArgs({ url: 'u', opts: { sb: true } }, { ...st, sbMode: 'off' }).includes('--sponsorblock-remove'));
+assert.ok(!y.downloadArgs({ url: 'u', opts: {} }, st).includes('--sponsorblock-remove'));
 assert.strictEqual(after('--cookies-from-browser'), 'edge');
 assert.ok(a.includes('--embed-subs') && a.includes('--windows-filenames') && a.includes('-v'));
 assert.strictEqual(a[0], '--ignore-config');
