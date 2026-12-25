@@ -283,13 +283,10 @@ function homeJob(preset) {
 
 // ---------- Playlist ----------
 const entryUrl = (e) => e.url || e.webpage_url || (e.ie_key === 'Youtube' ? `https://www.youtube.com/watch?v=${e.id}` : e.id);
+// "1-3,5,8-" → [[1, 3], [5, 5], [8, Infinity]]
 function parseRanges(s) {
-  const set = new Set();
-  for (const part of s.split(',')) {
-    const m = part.trim().match(/^(\d+)(?:-(\d+))?$/);
-    if (m) for (let i = +m[1]; i <= +(m[2] || m[1]); i++) set.add(i);
-  }
-  return set;
+  return s.split(',').map((p) => p.trim().match(/^(\d+)\s*(-?)\s*(\d*)$/)).filter((m) => m && (m[2] || !m[3]))
+    .map(([, from, dash, to]) => [+from, to ? +to : dash ? Infinity : +from]);
 }
 function plRows() {
   const p = S.pl, r = p.r, have = new Set(S.library.map((x) => x.vid));
@@ -332,7 +329,7 @@ function playlistView() {
       <div class="row-c" style="padding:8px 12px">
         <label class="row-c" style="gap:14px"><input class="ck" type="checkbox" ${sel && sel === avail.length ? 'checked' : ''} data-act="plAll"><span class="strong">${sel} of ${total} selected</span></label>
         <div style="flex:1"></div>
-        <label class="row-c" style="gap:8px"><span class="cap sec">Items</span><input class="in" value="${esc(p.items)}" placeholder="e.g. 1-8,10" data-change="plItems" style="width:120px"></label>
+        <label class="row-c" style="gap:8px"><span class="cap sec">Items</span><input class="in" value="${esc(p.items)}" placeholder="e.g. 1-8,10,15-" data-change="plItems" style="width:120px"></label>
       </div>
       ${rows.slice(0, SHOW).map((x) => `<label class="prow">
         <input class="ck" type="checkbox" ${x.checked ? 'checked' : ''} ${x.locked ? 'disabled' : ''} data-act="plRow" data-arg="${x.n}">
@@ -733,7 +730,7 @@ const A = {
 
 // Input handlers (fire on "change").
 const C = {
-  plItems: (v) => { S.pl.items = v; const keep = parseRanges(v); S.pl.off = {}; if (keep.size) (S.pl.info.entries || []).forEach((_, i) => { if (!keep.has(i + 1)) S.pl.off[i + 1] = true; }); render(); },
+  plItems: (v) => { S.pl.items = v; const keep = parseRanges(v); S.pl.off = {}; if (keep.length) (S.pl.info.entries || []).forEach((_, i) => { if (!keep.some(([a, b]) => i + 1 >= a && i + 1 <= b)) S.pl.off[i + 1] = true; }); render(); },
   plR: (v, k) => { S.pl.r[k] = v; render(); },
   plPreset: (v) => { S.pl.preset = v; },
   fmtStr: (v) => { S.fmt.str = v; render(); },
